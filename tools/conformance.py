@@ -14,16 +14,34 @@ covers the real thing whenever someone has the games installed.
 import argparse
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 
 def find_binary(root: Path) -> Path:
-    for candidate in (root / "build" / "dragoman",
-                      root / "build" / "Release" / "dragoman.exe",
-                      root / "build" / "Debug" / "dragoman.exe"):
-        if candidate.exists():
-            return candidate
-    sys.exit("dragoman is not built; run: cmake -S . -B build && cmake --build build")
+    """The newest dragoman in any build tree, named out loud.
+
+    This used to return the first of a fixed list, which meant it quietly ran
+    `build/dragoman` while the work was going into `cmake-build-debug` -- an
+    IDE makes its own tree and never touches the other one. A month-old binary
+    then reported fourteen maps failing that the current code converts
+    perfectly, and the only honest reading of that is "the code is broken".
+    Taking the newest, and printing which one, makes the mistake visible
+    instead of convincing.
+    """
+    candidates = [c for c in (root / "build" / "dragoman",
+                              root / "build" / "Release" / "dragoman.exe",
+                              root / "build" / "Debug" / "dragoman.exe",
+                              root / "cmake-build-debug" / "dragoman",
+                              root / "cmake-build-release" / "dragoman",
+                              root / "cmake-build-debug" / "dragoman.exe")
+                  if c.exists()]
+    if not candidates:
+        sys.exit("dragoman is not built; run: cmake -S . -B build && cmake --build build")
+    newest = max(candidates, key=lambda c: c.stat().st_mtime)
+    print(f"  using {newest.relative_to(root)}"
+          f" (built {datetime.fromtimestamp(newest.stat().st_mtime):%Y-%m-%d %H:%M})")
+    return newest
 
 
 def find_maps(where: Path):

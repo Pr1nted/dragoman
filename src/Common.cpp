@@ -386,16 +386,40 @@ void restoreUnrepresentable(World& world, Report& report) {
              * not the one it started with. */
             if (p.fortification <= 0) p.fortification = was->fortification;
             p.resources = was->resources;
+            /* The air layer crosses in part. GD5 flies fighters and bombers,
+             * so a wing of either is whatever GD5 last said it was; it has no
+             * transport aeroplane and no naval air, so a paradrop or
+             * anti-ship wing was never written and can only come back from
+             * here. The AA site likewise: GD5 has no anti-aircraft building.
+             *
+             * Merged, not replaced, for the same reason as the fort above --
+             * a player who built an aerodrome's worth of fighters in GD5
+             * should not watch them vanish on the way home. */
+            for (const auto& g : was->aircraft) {
+                if (!gd5UnitForRole(g.role, prior.date.year).empty()) continue;
+                p.aircraft.push_back(g);
+            }
+            sortWings(p.aircraft);
+            if (!p.has_air_structure && was->has_air_structure) {
+                p.air_structure = was->air_structure;
+                p.air_level = was->air_level;
+                p.has_air_structure = true;
+            }
             if (p.name.empty()) p.name = was->name;
             for (auto it = was->extra.begin(); it != was->extra.end(); ++it) {
                 if (startsWith(it.key(), "od")) p.extra[it.key()] = it.value();
             }
         } else {
-            p.terrain = was->terrain;
+            /* Terrain used to come back unconditionally, because a .odmap had
+             * nowhere to put one. It has somewhere now -- a `terrain` token in
+             * the province record, which Unciv's exporter writes and Open
+             * Doctrines ignores -- so the map wins and the record only fills a
+             * gap, exactly as with the fort above. */
+            if (p.terrain.empty()) p.terrain = was->terrain;
             p.is_coastal = was->is_coastal;
             /* Open Doctrines has no per-province notion of water at all, so
              * this can only come back from the record. */
-            p.is_sea = was->is_sea;
+            if (!p.is_sea) p.is_sea = was->is_sea;
             /* Open Doctrines has claims but no cores, so a province's core
              * list has nowhere to live in a .odmap and comes back from here. */
             p.cores = was->cores;

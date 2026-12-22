@@ -30,7 +30,10 @@ blue, and nothing else.
 | population, ports, fortification | ✅ | — | carried |
 | minorities, political compass, policies | ✅ | — | carried |
 | cores | — | ✅ | carried |
-| terrain, neighbours, centres, coastal | — | ✅ | **derived** |
+| aircraft | `air.json` | `units` of an air type | mapped, two roles of five |
+| airfields, AA sites | `air.json` | — | carried; the airfield is **derived** |
+| terrain | `provinces.json` `terrain` | ✅ | mapped |
+| neighbours, centres, coastal | — | ✅ | **derived** |
 | industry | `resources.json` level | factories in `buildings` | mapped, roughly |
 | garrison | a headcount in `armies.json` | typed divisions | mapped, roughly |
 
@@ -38,6 +41,41 @@ Adjacency and centroids are computed from the province raster when converting to
 GD5, because Open Doctrines derives both at load and never stores them. The
 centroid finder handles crescent-shaped provinces, whose average pixel falls
 outside themselves — otherwise GD5 would draw unit counters in the sea.
+
+## The air force
+
+Both games gained one in October 2026, and they agree on one thing: how many
+aircraft sit at a place and what they are for.
+
+Two of Open Doctrines' five roles have a Greater Diplomacy 5 aircraft --
+`intercept` becomes the fighter of the map's generation (Biplane, Piston
+Fighter, Jet Fighter) and `bombing` becomes the Piston Bomber from 1935. The
+other three do not, and are carried rather than substituted: GD5 has no
+transport aeroplane, its naval combat does not admit aircraft, and its three
+fighters are three generations rather than three roles, so an escort, a
+paradrop or an anti-ship wing could only cross as an aircraft another role has
+a better claim to. A wing that crossed as the wrong aircraft would come home as
+the wrong aircraft, which is worse than not crossing. On the shipped world map,
+3,234 of 6,174 aircraft cross as units and 2,940 are carried.
+
+Coming the other way, Open Doctrines will not fly what it cannot build, and it
+says nothing when it refuses: aircraft at a province without an **airfield**
+are dropped, a listing over the field's capacity is clamped, and a wing whose
+design cannot be assembled from the owner's research is skipped. GD5 has no
+airfield building and keeps research in a table nobody has to fill in, so a
+perfectly ordinary GD5 map would arrive with every aeroplane silently gone.
+dragoman derives the airfield, clamps the listing, and grants the nation the
+least research its aircraft need to exist -- an airframe, an engine, a fuel
+tank and ordnance -- reporting each as it goes. Measured on a GD5 map with
+3,234 aircraft and no aerospace research: 0 loaded without this, 3,234 with it.
+
+## Fog of war
+
+A GD5 scenario can ask for fog of war and a .odmap has nowhere to say so:
+Open Doctrines takes the setting from its world browser instead. The
+conversion reports it, naming the two switches to flick -- Experimental ->
+"Fog of War worlds", then fog in the map's "i" popup -- rather than dropping
+the request without a word.
 
 ## Nations
 

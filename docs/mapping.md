@@ -60,11 +60,90 @@ Python prints for the colour tuple, `"(1, 0, 0)"`, spaces included.
 | port | `ports.json` | — | — | carried |
 | resources | five fixed deposits | free-form named quantities | `resource` + `resourceAmount` | carried; four of five reach Unciv |
 | garrison | `armies.json` — a headcount | `units` — typed divisions | — | mapped, approximately |
-| terrain | — (land/sea raster only) | `terrain`, 13-colour palette | `baseTerrain` + `terrainFeatures` | derived + carried |
+| terrain | `provinces.json` `terrain` | `terrain`, 13-colour palette | `baseTerrain` + `terrainFeatures` | mapped, see below |
+| aircraft | `air.json` `aircraft` | `units` of an air type | — | mapped for two roles of five |
+| airfield / AA | `air.json` `structures` | — | — | carried; airfield **derived** |
+| air research | `air.json` `research` | AEROSPACE flags | — | mapped, and floored |
 | land/sea mask | `land_sea.png` | — (implied by sea provinces) | implied by the terrain | **carried**, see below |
 | neighbours | — (derived at load) | `neighbors` | implied by the grid | **derived** |
 | centre | — (derived at load) | `center` | the hex itself | **derived** |
 | coastal | — | `is_coastal` | implied by the terrain | derived |
+
+### The air force, which crosses for two roles of five
+
+Both games grew an air force in October 2026, independently and without
+either knowing. They meet at one fact: how many aircraft are at a place and
+what they are for. Everything above that fact is different -- Open Doctrines
+designs an aeroplane out of researched parts and flies it from an airfield of
+a level, GD5 has an aeroplane as a unit on a province with a range in pixels
+and no building behind it -- so the translation is narrow on purpose.
+
+**Two roles of five have a GD5 aircraft, and no two roles share one.**
+
+| Open Doctrines role | GD5, by the map's year | |
+|---|---|---|
+| `intercept` | Jet Fighter 1950+, Piston Fighter 1930+, Biplane before | mapped |
+| `bombing` | Piston Bomber 1935+ | mapped |
+| `escort` | — | carried |
+| `ship_strike` | — | carried |
+| `paradrop` | — | carried |
+
+The three that are blank are blank because the nearest aircraft belongs to
+another role. GD5 has no transport aeroplane and its naval combat does not
+admit aircraft, so a paradrop or anti-ship wing would have to cross as a
+bomber; and its three fighters are three GENERATIONS rather than three roles,
+so in any one year there is one fighter and the interceptor already has it.
+Letting two roles share an aircraft makes the return trip guess which was
+which, and a guess here cannot be told apart from a mistranslation. These
+wings are carried in the sidecar and come home exactly as they left -- the
+same decision, for the same reason, as refusing Dyes for rubber above.
+
+On the shipped world map that is 3,234 of 6,174 aircraft crossing as units and
+2,940 carried.
+
+### Three things Open Doctrines enforces in silence
+
+A .odmap that merely lists aircraft loses them on loading, and says nothing.
+`Game_Loading.cpp` refuses an aircraft at a province whose air structure is
+not an **airfield**, clamps a listing to the airfield's capacity, and skips any
+wing whose design cannot be assembled from the owner's research. So the writer
+supplies all three:
+
+- **An airfield is derived** where aircraft have one and GD5 cannot say so,
+  at the smallest level that both holds the wing (12 / 30 / 60 aircraft by
+  level) and flies its class (fighters want 2, bombers 3). An AA site under
+  aircraft is resolved in favour of the aircraft, since aircraft without a
+  field do not exist and an AA site without aircraft does.
+- **A listing is clamped** to the field's capacity, and the overflow reported
+  rather than written to be silently dropped.
+- **Air research is floored**: a nation that owns aircraft and has researched
+  nothing that builds one is granted the least it needs -- an airframe, an
+  engine, a fuel tank and ordnance that counts toward the role. Every engine
+  and every tank in the game is gated, so a floor short of either grants
+  nothing at all. Measured on a GD5 map with 3,234 aircraft and no aerospace
+  research: without the floor, 0 aircraft loaded; with it, 3,234.
+
+Naming the deepest research node is enough in both directions: Open Doctrines'
+`grantResearch` walks the dependencies itself, and GD5's AEROSPACE chain is
+closed over its own requirements before it is written. Spelling out the
+closure would duplicate the other game's tree and go stale the first time
+either moved a node.
+
+### Terrain now reaches Open Doctrines
+
+A .odmap carries nothing but a land/sea raster, which is why this row said
+"derived + carried" until now. It does not have to: the province loader reads
+six keys out of `provinces.json` and ignores the rest, and the map editor
+holds that file as a raw string and writes it back verbatim -- unlike
+`countries.json`, which it rebuilds. So a `terrain` token on a province record
+survives a visit to the editor, and the Unciv fork's `OdMapImport.kt` already
+writes one, in exactly the thirteen-token vocabulary this library uses.
+
+Adopting the same field and the same vocabulary is what makes the two
+translators agree by construction rather than by review. There are now two
+Open Doctrines-to-Unciv paths -- this library's and the game's own Kotlin --
+and `OdTerrain.kt` exists because two `when` blocks facing each other had
+already drifted and silently changed a quarter of a map's terrain.
 
 ### Unciv has no province, and that is most of the table
 

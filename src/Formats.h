@@ -104,6 +104,32 @@ std::string formatOdDate(const Date& d);
 bool        isSeaTerrain(const std::string& gd5_terrain);
 std::string defaultTerrainFor(bool is_sea, bool is_coastal);
 
+/* ------------------------------------------------------------------- air
+ *
+ * Both games gained an air force in October 2026. Air.cpp owns the pairing
+ * between Open Doctrines' five roles and Greater Diplomacy 5's six aircraft,
+ * in both directions, and the aerospace research chain.
+ */
+extern const char* const kAirRoles[];      /* nullptr-terminated */
+
+/* Aircraft an airfield of each level holds, indexed by level 0..3. Open
+ * Doctrines clamps a listing to this, so a field written too small loses
+ * aeroplanes without saying so. */
+inline constexpr int kAirfieldCapacity[4] = {0, 12, 30, 60};
+inline constexpr int kMaxAirStructureLevel = 3;
+
+bool        isAirRole(const std::string& role);
+std::string gd5UnitForRole(const std::string& role, int year);
+bool        isGd5AirUnit(const std::string& unit_type);
+std::string roleForGd5Unit(const std::string& unit_type);
+bool        isAirResearchNode(const std::string& id);
+int         airfieldLevelFor(const std::vector<AirGroup>& aircraft);
+
+void sortWings(std::vector<AirGroup>& wings);
+std::vector<std::string> airNodesToFly(const std::vector<AirGroup>& aircraft);
+std::vector<std::string> airNodesFromGd5(const Json& research);
+Json                     airResearchGd5FromNodes(const std::vector<std::string>& nodes);
+
 /* ------------------------------------------------------------------ sidecar
  *
  * Everything the destination game has no field for, written beside the map it

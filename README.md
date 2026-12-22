@@ -34,9 +34,9 @@ Every map both games ship round-trips without losing a single modelled field:
 
 | Suite | Result |
 |---|---|
-| Greater Diplomacy 5 maps (12 base maps + 16 scenarios) | **28 / 28** |
-| Open Doctrines maps (5 scenarios + the world map) | **6 / 6** |
-| Unit tests (raster, scripts, ABI, versioning, round trip) | **5 / 5** |
+| Greater Diplomacy 5 maps (14 base maps + 22 scenarios) | **36 / 36** |
+| Open Doctrines maps (9 scenarios, 11 campaigns, the world map, Mars, Rome, tutorial) | **24 / 24** |
+| Unit tests (raster, scripts, ABI, versioning, round trip, forts, air, politics, Unciv) | **12 / 12** |
 
 Verified against Open Doctrines and against
 [GitGetGot415/Greater-Diplomacy-5](https://github.com/GitGetGot415/Greater-Diplomacy-5).

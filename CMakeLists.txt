@@ -73,6 +73,7 @@ endif()
 # ------------------------------------------------------------------- library
 
 set(DRAGOMAN_SOURCES
+    src/Air.cpp
     src/Api.cpp
     src/Common.cpp
     src/Gd5Map.cpp

@@ -89,6 +89,16 @@ Json worldToJson(const World& w) {
         if (p.has_center) o["center"] = Json::array({p.center_x, p.center_y});
         if (p.has_neighbors) o["neighbors"] = p.neighbors;
         if (!p.cores.empty()) o["cores"] = p.cores;
+        if (!p.aircraft.empty()) {
+            Json air = Json::array();
+            for (const auto& g : p.aircraft) {
+                air.push_back(Json{{"role", g.role}, {"count", g.count}});
+            }
+            o["aircraft"] = air;
+        }
+        if (p.has_air_structure) {
+            o["air_structure"] = Json{{"kind", p.air_structure}, {"level", p.air_level}};
+        }
         if (!p.resources.empty()) {
             Json r = Json::object();
             for (const auto& kv : p.resources) {
@@ -210,6 +220,20 @@ bool worldFromJson(const Json& j, World& w, Report& report) {
             if (o.contains("neighbors") && o["neighbors"].is_array()) {
                 for (const auto& n : o["neighbors"]) p.neighbors.push_back(n.get<int64_t>());
                 p.has_neighbors = true;
+            }
+            if (o.contains("aircraft") && o["aircraft"].is_array()) {
+                for (const auto& g : o["aircraft"]) {
+                    if (!g.is_object()) continue;
+                    AirGroup group;
+                    group.role = g.value("role", std::string());
+                    group.count = g.value("count", 0);
+                    if (!group.role.empty() && group.count > 0) p.aircraft.push_back(group);
+                }
+            }
+            if (o.contains("air_structure") && o["air_structure"].is_object()) {
+                p.air_structure = o["air_structure"].value("kind", std::string());
+                p.air_level = o["air_structure"].value("level", 0);
+                p.has_air_structure = !p.air_structure.empty() && p.air_level > 0;
             }
             if (o.contains("cores") && o["cores"].is_array()) {
                 for (const auto& c : o["cores"]) p.cores.push_back(c.get<std::string>());

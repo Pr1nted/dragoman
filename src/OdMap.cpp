@@ -238,9 +238,13 @@ bool readOdMap(const std::string& path, const Options& opt, World& world, Report
      * Man, which are islands the layer does not bother to draw as land. They
      * crossed to GD5 as ocean tiles owned by Norway and by the Isle of Man.
      *
-     * A .odmap that came from GD5 does have sea provinces, and they come back
-     * from the terrain the sidecar carried, below -- which is the field that
-     * actually means it. */
+     * A .odmap CAN now say so, and when it does that is believed. Unciv's own
+     * map editor exports one -- `OdMapExport.kt` writes a `terrain` token into
+     * each record of provinces.json, in this library's own thirteen-token
+     * vocabulary -- and Open Doctrines ignores the key while its map editor
+     * holds provinces.json as text and writes it back untouched, so the field
+     * survives being edited there. A map that does not carry it still has its
+     * sea provinces restored from the record, as before. */
 
     if (provinces.is_object()) {
         for (auto it = provinces.begin(); it != provinces.end(); ++it) {
@@ -249,6 +253,11 @@ bool readOdMap(const std::string& path, const Options& opt, World& world, Report
             prov.id = static_cast<int64_t>(numberOr(p, "id", std::atof(it.key().c_str())));
             prov.name = stringOr(p, "name", "");
             prov.owner = stringOr(p, "iso_a3", "");
+            /* Open Doctrines reads six keys out of a province record and
+             * ignores the rest, so this one costs the map nothing in the game
+             * and is the only place a .odmap has to put a terrain. */
+            prov.terrain = stringOr(p, "terrain", "");
+            if (!prov.terrain.empty() && isSeaTerrain(prov.terrain)) prov.is_sea = true;
 
             const std::string key = idKey(prov.id);
 
@@ -359,7 +368,7 @@ bool readOdMap(const std::string& path, const Options& opt, World& world, Report
             "resources.json", "ports.json", "armies.json", "ships.json",
             "relations.json", "claims.json", "provinces.png", "research.json",
             "political.png", "political_compass.json", "country_compass.json",
-            "minorities.json"};
+            "minorities.json", "air.json"};
         Json carried = Json::object();
         for (const auto& e : zip.entries) {
             if (e.is_dir || startsWith(e.name, "scripts/")) continue;
@@ -431,6 +440,84 @@ bool readOdMap(const std::string& path, const Options& opt, World& world, Report
                             "unpainted " + std::to_string(restored)
                                 + " pixels that were filled in to make this map readable as an "
                                   "Open Doctrines landmass");
+            }
+        }
+    }
+
+    /* ---- the air layer ----
+     *
+     * air.json is three maps that have nothing to do with each other except
+     * their subject: which province has an airfield or an AA site, which
+     * province has aircraft and of what kind, and which country has been
+     * granted which air research. The first two are keyed by province id and
+     * the third by COUNTRY id, which is why the country table had to be read
+     * before this.
+     *
+     * The research belongs on the nation beside the rest of its research,
+     * not in a box of its own. Open Doctrines reads air research from here
+     * and nowhere else -- research.json does not exist in the game at all,
+     * see docs/research.md -- so this is the only research a .odmap carries
+     * that the game acts on. */
+    {
+        const Json air = parseMember(zip, "air.json", report);
+        if (air.is_object()) {
+            long structures = 0, planes = 0;
+            if (air.contains("structures") && air["structures"].is_object()) {
+                for (auto it = air["structures"].begin(); it != air["structures"].end(); ++it) {
+                    Province* prov = world.findProvince(std::atoll(it.key().c_str()));
+                    if (!prov || !it.value().is_object()) continue;
+                    prov->air_structure = stringOr(it.value(), "k", "");
+                    prov->air_level = static_cast<int>(numberOr(it.value(), "l", 0.0));
+                    prov->has_air_structure = !prov->air_structure.empty() && prov->air_level > 0;
+                    if (prov->has_air_structure) ++structures;
+                }
+            }
+            if (air.contains("aircraft") && air["aircraft"].is_object()) {
+                for (auto it = air["aircraft"].begin(); it != air["aircraft"].end(); ++it) {
+                    Province* prov = world.findProvince(std::atoll(it.key().c_str()));
+                    if (!prov || !it.value().is_array()) continue;
+                    for (const auto& g : it.value()) {
+                        if (!g.is_object()) continue;
+                        AirGroup group;
+                        group.role = stringOr(g, "role", "");
+                        group.count = static_cast<int>(numberOr(g, "n", 0.0));
+                        if (!isAirRole(group.role) || group.count <= 0) continue;
+                        prov->aircraft.push_back(group);
+                        planes += group.count;
+                    }
+                    sortWings(prov->aircraft);
+                }
+            }
+            if (air.contains("research") && air["research"].is_object()) {
+                for (auto it = air["research"].begin(); it != air["research"].end(); ++it) {
+                    const auto isoIt = countryIdToIso.find(std::atoll(it.key().c_str()));
+                    if (isoIt == countryIdToIso.end() || !it.value().is_array()) continue;
+                    Nation* nation = world.findNation(isoIt->second);
+                    if (!nation) continue;
+                    Json& held = nation->extra["od"]["research"];
+                    if (!held.is_array()) held = Json::array();
+                    /* Merge, do not append. Air research lives in air.json but
+                     * a nation's carried research may already name the same
+                     * nodes -- a map written by this library has them in both
+                     * places -- and appending made the list grow by its own
+                     * length on every visit: eight nodes became sixteen, and
+                     * the round trip failed on a length nobody had changed. */
+                    for (const auto& id : it.value()) {
+                        if (!id.is_string()) continue;
+                        bool already = false;
+                        for (const auto& have : held) {
+                            if (have.is_string() && have == id) {
+                                already = true;
+                                break;
+                            }
+                        }
+                        if (!already) held.push_back(id);
+                    }
+                }
+            }
+            if (structures > 0 || planes > 0) {
+                report.info("od.air", "read " + std::to_string(planes) + " aircraft and "
+                                          + std::to_string(structures) + " air structures");
             }
         }
     }
@@ -626,6 +713,11 @@ bool writeOdMap(const std::string& path, const World& world, const Options& opt,
         j["country_id"] = idIt != isoToId.end() ? idIt->second : 0;
         j["iso_a3"] = p.owner;
         j["color"] = formatHexColor(static_cast<uint32_t>(p.id));
+        /* The terrain Open Doctrines does not read and does not disturb. It is
+         * written for the next reader -- Unciv's importer, this library on the
+         * way back -- and omitted where there is none, so a map that never had
+         * a terrain does not gain an empty field. */
+        if (!p.terrain.empty()) j["terrain"] = p.terrain;
         provinces[key] = j;
 
         population[key] = p.population;
@@ -780,6 +872,120 @@ bool writeOdMap(const std::string& path, const World& world, const Options& opt,
     meta["license"] = world.license;
     meta["has_scripts"] = !world.scripts.empty();
 
+    /* ---- the air layer ----
+     *
+     * Three things have to be true at once or Open Doctrines drops aircraft
+     * on loading without a word, and all three are enforced here rather than
+     * hoped for:
+     *
+     *   1. the province has an AIRFIELD. Aircraft in a province with an AA
+     *      site, or with nothing, are refused outright (Game_Loading.cpp).
+     *      Greater Diplomacy 5 has no airfield building, so one is derived.
+     *   2. the field is big enough. A listing is clamped to the field's
+     *      capacity, so a wing of forty on a level 1 field arrives as twelve.
+     *   3. the country has the research. An aircraft is designed from parts
+     *      on loading, and a country with no airframe designs nothing, so the
+     *      whole wing is skipped.
+     */
+    Json airStructures = Json::object();
+    Json airCraft = Json::object();
+    Json airResearch = Json::object();
+    long derivedFields = 0, raisedFields = 0, overflowed = 0, conflicted = 0;
+    /* Which roles each nation has aircraft for, so that the research floor
+     * below is the floor for what it actually flies and not for everything. */
+    std::map<std::string, std::vector<AirGroup>> flownBy;
+
+    for (const auto& p : world.provinces) {
+        const std::string key = idKey(p.id);
+        int planes = 0;
+        Json wings = Json::array();
+        for (const auto& g : p.aircraft) {
+            if (!isAirRole(g.role) || g.count <= 0) continue;
+            /* Clamped to what the largest field in the game can hold, because
+             * the alternative is for Open Doctrines to do the clamping and
+             * say nothing. */
+            const int room = kAirfieldCapacity[kMaxAirStructureLevel] - planes;
+            const int take = std::min(g.count, std::max(0, room));
+            if (take < g.count) overflowed += g.count - take;
+            if (take <= 0) continue;
+            wings.push_back(Json{{"role", g.role}, {"n", take}});
+            planes += take;
+        }
+
+        std::string kind = p.air_structure;
+        int level = p.air_level;
+        if (planes > 0) {
+            if (kind == "aa") {
+                /* A province holds one structure or the other, never both.
+                 * The aircraft are the fact that would otherwise disappear
+                 * entirely, so they win -- and the AA site is said out loud,
+                 * not silently overwritten. */
+                ++conflicted;
+                kind.clear();
+                level = 0;
+            }
+            const int needed = airfieldLevelFor(p.aircraft);
+            if (kind.empty()) {
+                kind = "airfield";
+                level = needed;
+                ++derivedFields;
+            } else if (level < needed) {
+                level = needed;
+                ++raisedFields;
+            }
+        }
+        if (!kind.empty() && level > 0) {
+            airStructures[key] = Json{{"k", kind},
+                                      {"l", std::min(level, kMaxAirStructureLevel)}};
+        }
+        if (!wings.empty()) {
+            airCraft[key] = wings;
+            auto& flown = flownBy[p.owner];
+            for (const auto& g : p.aircraft) flown.push_back(g);
+        }
+    }
+
+    long floored = 0;
+    for (const auto& n : world.nations) {
+        const auto idIt = isoToId.find(n.key);
+        if (idIt == isoToId.end()) continue;
+        std::vector<std::string> nodes;
+        const auto od = n.extra.find("od");
+        if (od != n.extra.end() && od->contains("research") && (*od)["research"].is_array()) {
+            for (const auto& id : (*od)["research"]) {
+                if (id.is_string() && isAirResearchNode(id.get<std::string>())) {
+                    nodes.push_back(id.get<std::string>());
+                }
+            }
+        }
+        const auto gd5 = n.extra.find("gd5");
+        if (gd5 != n.extra.end() && gd5->contains("research") && (*gd5)["research"].is_object()) {
+            for (const auto& id : airNodesFromGd5((*gd5)["research"])) nodes.push_back(id);
+        }
+        /* The floor, for a nation that has aircraft and nothing that lets it
+         * build one. Greater Diplomacy 5 will happily hand you a map like
+         * that -- aircraft are units and the research is a separate table
+         * nobody has to fill in -- and without this the aeroplanes are
+         * written, loaded, and discarded by the design step in silence. */
+        const auto flown = flownBy.find(n.key);
+        if (flown != flownBy.end() && nodes.empty()) {
+            nodes = airNodesToFly(flown->second);
+            if (!nodes.empty()) ++floored;
+        }
+        std::sort(nodes.begin(), nodes.end());
+        nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+        if (!nodes.empty()) airResearch[std::to_string(idIt->second)] = nodes;
+    }
+
+    if (!airStructures.empty() || !airCraft.empty() || !airResearch.empty()) {
+        Json airDoc = Json::object();
+        airDoc["version"] = 1;
+        airDoc["structures"] = airStructures;
+        airDoc["aircraft"] = airCraft;
+        airDoc["research"] = airResearch;
+        zip.putText("air.json", airDoc.dump());
+    }
+
     zip.putText("metadata.json", meta.dump());
     zip.putText("provinces.json", provinces.dump());
     zip.putText("countries.json", countries.dump());
@@ -907,6 +1113,61 @@ bool writeOdMap(const std::string& path, const World& world, const Options& opt,
                           "expects a starting endowment, so the map will load and play but every "
                           "country goes bankrupt on the first turn. Set starting treasuries in "
                           "Open Doctrines' map editor, or in countries.json.");
+    }
+
+    if (derivedFields > 0) {
+        report.info("od.airfield_derived",
+                    "derived " + std::to_string(derivedFields) +
+                        " airfield(s) for provinces that hold aircraft and had no air structure. "
+                        "Open Doctrines refuses aircraft at a province without an airfield, and "
+                        "Greater Diplomacy 5 has no airfield building to translate, so the level "
+                        "is the smallest that holds the wing and flies its class.");
+    }
+    if (floored > 0) {
+        report.info("od.air_research_floor",
+                    "granted " + std::to_string(floored) +
+                        " nation(s) the least air research their aircraft need to exist. Open "
+                        "Doctrines designs an aeroplane from researched parts when it loads a map "
+                        "and skips a wing it cannot design, so aircraft without research are "
+                        "aircraft that quietly do not arrive.");
+    }
+    if (raisedFields > 0) {
+        report.info("od.airfield_raised",
+                    "raised " + std::to_string(raisedFields) +
+                        " airfield(s) to a level that holds the aircraft listed at them");
+    }
+    if (conflicted > 0) {
+        report.warn("od.air_conflict",
+                    std::to_string(conflicted) +
+                        " province(s) had both aircraft and an AA site, which Open Doctrines does "
+                        "not allow -- one air structure per province. The airfield was written and "
+                        "the AA site dropped; it returns from the sidecar on the way back.");
+    }
+    if (overflowed > 0) {
+        report.warn("od.air_overflow",
+                    std::to_string(overflowed) +
+                        " aircraft did not fit: a level 3 airfield, the largest there is, holds "
+                        + std::to_string(kAirfieldCapacity[kMaxAirStructureLevel])
+                        + ". They are carried and return on the way back.");
+    }
+
+    /* Fog of war is a GD5 SCENARIO SETTING and an Open Doctrines WORLD
+     * SETTING, which sounds like the same thing and is not. GD5 stores
+     * `fog_of_war` in meta.json, so the map carries it; Open Doctrines reads
+     * fog from no map file at all -- it is a switch in the world browser,
+     * default off -- so there is nowhere to write it to. Saying so once is the
+     * whole of what can be done about it. */
+    {
+        const auto gd5 = world.sidecar.find("gd5");
+        if (gd5 != world.sidecar.end() && gd5->is_object() && gd5->contains("meta")
+            && (*gd5)["meta"].is_object() && (*gd5)["meta"].contains("scenario_settings")
+            && (*gd5)["meta"]["scenario_settings"].is_object()
+            && (*gd5)["meta"]["scenario_settings"].value("fog_of_war", false)) {
+            report.info("od.fog_of_war",
+                        "this scenario asks for fog of war, which a .odmap cannot declare: Open "
+                        "Doctrines takes it from the world browser instead. Turn on Experimental "
+                        "-> \"Fog of War worlds\", then switch fog on in the map's \"i\" popup.");
+        }
     }
 
     report.info("od.write", "wrote " + std::to_string(world.provinces.size()) + " provinces to "

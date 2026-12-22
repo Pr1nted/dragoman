@@ -2,6 +2,11 @@
 #include <dragoman/dragoman.h>
 
 #include <atomic>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 #include <cstring>
 #include <filesystem>
 #include <new>
@@ -171,11 +176,32 @@ bool jsonContains(const Json& expected, const Json& actual, std::string& where) 
     return true;
 }
 
+/* A scratch path nobody else is using.
+ *
+ * The counter alone was not enough, because it counts within ONE PROCESS: two
+ * `dragoman roundtrip` runs at the same time both begin at zero, both claim
+ * `dragoman-mid-0`, and each deletes the other's half-written archive. That
+ * is not hypothetical -- running the conformance suite against both games at
+ * once turned fourteen passing maps into fourteen failures with the useless
+ * message "could not move the finished archive into place". The process id
+ * makes the name unique between processes as the counter does within one. */
+/* getpid() on POSIX, GetCurrentProcessId() on Windows, without dragging
+ * <windows.h> into this file: the C runtime's _getpid is the same number. */
+long long dgProcessId() {
+#ifdef _WIN32
+    return static_cast<long long>(::_getpid());
+#else
+    return static_cast<long long>(::getpid());
+#endif
+}
+
 std::string scratchPath(const char* tag) {
     static std::atomic<unsigned> counter{0};
     const unsigned n = counter.fetch_add(1);
     fs::path p = fs::temp_directory_path()
-                 / ("dragoman-" + std::string(tag) + "-" + std::to_string(n));
+                 / ("dragoman-" + std::string(tag) + "-"
+                    + std::to_string(static_cast<long long>(dgProcessId())) + "-"
+                    + std::to_string(n));
     return p.string();
 }
 

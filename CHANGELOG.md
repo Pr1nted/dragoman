@@ -4,6 +4,64 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: [semver](https://semver.org/), with a separate ABI version — see
 [docs/versioning.md](docs/versioning.md).
 
+## 0.6.0 — 2026-12-22
+
+### Added
+
+- **The air force crosses.** Both games grew one in October 2026, separately,
+  and they agree on one fact: how many aircraft are at a place and what they
+  are for. `intercept` becomes Greater Diplomacy 5's fighter of the map's
+  generation and `bombing` becomes its Piston Bomber; `escort`, `ship_strike`
+  and `paradrop` are carried rather than substituted, because GD5 has no
+  transport aeroplane, its naval combat does not admit aircraft, and its three
+  fighters are three generations rather than three roles -- every substitution
+  available would make the return trip guess which role a wing had been. On
+  the shipped world map, 3,234 of 6,174 aircraft cross as units and 2,940 come
+  home from the sidecar untouched.
+
+- **The three things Open Doctrines enforces in silence are now supplied.**
+  It refuses an aircraft at a province without an *airfield*, clamps a listing
+  to the field's capacity, and skips any wing whose design cannot be assembled
+  from the owner's research -- all three without a word in the log. GD5 has no
+  airfield building and keeps research in a table nobody has to fill in, so an
+  ordinary GD5 map converted cleanly and then lost every aeroplane on loading.
+  The writer now derives an airfield at the smallest level that holds the wing
+  and flies its class, clamps and reports overflow, and grants a nation that
+  owns aircraft the least research they need to exist -- an airframe, an
+  engine, a fuel tank and ordnance. Measured on a GD5 map with 3,234 aircraft
+  and no aerospace research: 0 aircraft loaded before, 3,234 after, confirmed
+  by Open Doctrines' own loader.
+
+- **Terrain reaches Open Doctrines.** A .odmap carries only a land/sea raster,
+  but the province loader reads six keys out of `provinces.json` and ignores
+  the rest, and the map editor writes that file back verbatim -- so a `terrain`
+  token on a province record survives the round trip and a visit to the editor.
+  The vocabulary is the thirteen tokens the Unciv fork's own exporter already
+  writes, which is what makes the two translators agree by construction rather
+  than by review.
+
+- **GD5's fog of war is reported.** A scenario can ask for it and a .odmap has
+  nowhere to say so, because Open Doctrines takes the setting from its world
+  browser. The conversion now names the two switches to flick instead of
+  dropping the request.
+
+### Fixed
+
+- **Two conversions at once destroyed each other's scratch files.** The
+  temporary path counted within one process, so two `dragoman roundtrip` runs
+  both claimed `dragoman-mid-0` and each deleted the other's half-written
+  archive. Running the conformance suite against both games at the same time
+  turned fourteen passing maps into fourteen failures, reported only as "could
+  not move the finished archive into place". The path now carries the process
+  id.
+
+- **`tools/conformance.py` ran whichever build tree came first in a list,**
+  which meant it ran `build/` while the work went into `cmake-build-debug/` --
+  an IDE makes its own tree and never touches the other. A month-old binary
+  reported fourteen maps failing that the current code converts perfectly. It
+  now takes the newest binary it can find and prints which one and when it was
+  built.
+
 ## 0.5.5 — 2026-11-15
 
 ### Fixed

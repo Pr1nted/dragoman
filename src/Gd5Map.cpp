@@ -692,12 +692,33 @@ bool readGd5Map(const std::string& dir, const Options& opt, World& world, Report
                 prov.extra["gd5_buildings"] = (*src)["buildings"];
             }
 
+            /* A province's `units` holds its army, its fleet and, since
+             * October 2026, its air force, told apart only by the unit type.
+             * The aircraft are lifted out into the modelled air layer and the
+             * rest stay the garrison, because Open Doctrines keeps the two in
+             * different files and would otherwise land an aeroplane in
+             * armies.json as a headcount of men. */
             if (src->contains("units") && (*src)["units"].is_array() && !(*src)["units"].empty()) {
                 Json garrison = Json::array();
+                Json strikes = Json::array();
+                std::map<std::string, int> wings;
                 for (const auto& u : (*src)["units"]) {
                     const std::string owner = u.value("owner", std::string());
                     const auto uit = nameToKey.find(owner);
                     const double health = u.value("health", 0.0);
+                    const std::string type = u.value("type", std::string());
+                    if (isGd5AirUnit(type)) {
+                        const std::string role = roleForGd5Unit(type);
+                        if (role.empty()) {
+                            /* A V1 or a V2: GD5 flies it, Open Doctrines
+                             * delivers that ordnance from an artillery order
+                             * and has no air role for it. */
+                            strikes.push_back(u);
+                        } else {
+                            ++wings[role];
+                        }
+                        continue;
+                    }
                     garrison.push_back(Json{
                         {"owner", uit != nameToKey.end() ? uit->second : owner},
                         {"count", static_cast<int64_t>(dragoman::dgRoundToLL(health * kMenPerHealth))},
@@ -705,7 +726,14 @@ bool readGd5Map(const std::string& dir, const Options& opt, World& world, Report
                         {"naval", u.value("naval_unit", false)},
                         {"gd5", u}});
                 }
-                prov.extra["garrison"] = garrison;
+                if (!garrison.empty()) prov.extra["garrison"] = garrison;
+                for (const auto& w : wings) {
+                    AirGroup group;
+                    group.role = w.first;
+                    group.count = w.second;
+                    prov.aircraft.push_back(group);
+                }
+                if (!strikes.empty()) prov.extra["gd5_strike_aircraft"] = strikes;
             }
 
             Json extra = Json::object();
@@ -941,6 +969,7 @@ bool writeGd5Map(const std::string& dir, const World& world, const Options& opt,
     std::map<uint32_t, uint32_t> ownerColor;
     std::map<uint32_t, uint32_t> coreColor;
     std::vector<uint32_t> terrainOfPixel;
+    long flownAircraft = 0, groundedAircraft = 0;
 
     for (const auto& p : provinces) {
         const std::string key = provinceKey(p.id);
@@ -1030,6 +1059,44 @@ bool writeGd5Map(const std::string& dir, const World& world, const Options& opt,
                     {"custom_name", ""},
                     {"naval_unit", g.value("naval", false)}});
             }
+        }
+
+        /* The air force rejoins the army in `units`, which is where GD5 keeps
+         * it. One record per aeroplane, named for the generation the map's
+         * date has reached, the same way the garrison is named for its year.
+         *
+         * A role GD5 cannot fly is left out rather than given the nearest
+         * aircraft -- see the note in Air.cpp -- and counted so the writer can
+         * say how many stayed behind. */
+        for (const auto& g : p.aircraft) {
+            if (g.count <= 0) continue;
+            const std::string unitType = gd5UnitForRole(g.role, world.date.year);
+            if (unitType.empty()) {
+                groundedAircraft += g.count;
+                continue;
+            }
+            const std::string heldName = nameOf(p.owner).empty() ? p.owner : nameOf(p.owner);
+            for (int i = 0; i < g.count; ++i) {
+                units.push_back(Json{
+                    {"type", unitType},
+                    {"owner", heldName},
+                    {"health", 300},
+                    {"max_health", 300},
+                    {"speed", 1},
+                    {"attack", 35},
+                    {"defense", 0},
+                    {"level", 0},
+                    {"order", Json{{"type", "MOVE"}, {"path", Json::array()}}},
+                    {"custom_name", ""},
+                    {"naval_unit", false}});
+            }
+            flownAircraft += g.count;
+        }
+        /* GD5's own V1s and V2s, kept as they were: Open Doctrines has no air
+         * role for a missile and did not touch them. */
+        const auto strikes = p.extra.find("gd5_strike_aircraft");
+        if (strikes != p.extra.end() && strikes->is_array()) {
+            for (const auto& u : *strikes) units.push_back(u);
         }
 
         Json buildings = Json::array();
@@ -1346,7 +1413,14 @@ bool writeGd5Map(const std::string& dir, const World& world, const Options& opt,
                         }
                     }
                     if (!nodes.empty()) {
-                        const Json translated = researchGd5FromNodes(nodes, tree);
+                        Json translated = researchGd5FromNodes(nodes, tree);
+                        /* The aerospace technologies are flags rather than a
+                         * scale, so they are not among the ladders and come
+                         * from their own chain. */
+                        const Json aero = airResearchGd5FromNodes(nodes);
+                        for (auto a = aero.begin(); a != aero.end(); ++a) {
+                            translated[a.key()] = a.value();
+                        }
                         if (!translated.empty()) {
                             Json merged = levels;
                             for (auto t = translated.begin(); t != translated.end(); ++t) {
@@ -1449,6 +1523,20 @@ bool writeGd5Map(const std::string& dir, const World& world, const Options& opt,
                                                     {"nation", "Ocean"}};
         }
         writeSidecarInto(dir, world, extra);
+    }
+
+    if (flownAircraft > 0) {
+        report.info("gd5.air", "wrote " + std::to_string(flownAircraft)
+                                   + " aircraft as units of the generation GD5 flies in "
+                                   + std::to_string(world.date.year));
+    }
+    if (groundedAircraft > 0) {
+        report.warn("gd5.air_grounded",
+                    std::to_string(groundedAircraft) +
+                        " aircraft have a role GD5 cannot fly -- it has no transport aeroplane and "
+                        "its naval combat does not admit aircraft, so a paradrop or anti-ship wing "
+                        "has no counterpart. They are not turned into bombers, which is what the "
+                        "nearest aircraft would make them; they are carried and return intact.");
     }
 
     report.info("gd5.write", "wrote " + std::to_string(provinces.size()) + " provinces to "

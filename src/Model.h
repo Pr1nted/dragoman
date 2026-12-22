@@ -54,6 +54,19 @@ struct Resource {
     double b = 0.0;
 };
 
+/* Aircraft of one purpose, parked at one base.
+ *
+ * Open Doctrines names five roles and designs an aeroplane for each from
+ * parts; Greater Diplomacy 5 names six aircraft outright and gives each an
+ * `air_role` of fighter, bomber or strike. The roles here are Open Doctrines'
+ * because they are the finer set, and Air.cpp owns the pairing in both
+ * directions. A role neither side shares -- a paradrop transport, a V2 --
+ * is reported and carried rather than turned into something it is not. */
+struct AirGroup {
+    std::string role;   /* intercept | escort | bombing | ship_strike | paradrop */
+    int         count = 0;
+};
+
 struct Province {
     int64_t     id = 0;             /* the shared identity; both rasters encode it */
     std::string name;
@@ -79,6 +92,20 @@ struct Province {
 
     std::map<std::string, Resource> resources;
     std::vector<std::string>        cores;   /* nations holding a claim here */
+
+    /* The air layer. Both games gained one in October 2026, within a month of
+     * each other, and they meet at the aircraft: a count and what it is for.
+     *
+     * The GROUND half is Open Doctrines' alone. A province holds at most one
+     * air structure -- an airfield or an AA site, never both -- and aircraft
+     * are REFUSED on loading unless the province has an airfield, so crossing
+     * from a game that has no such building means deriving one. That is the
+     * same kind of derivation as a centroid, and `has_air_structure` records
+     * whether the map said so or Dragoman worked it out. */
+    std::vector<AirGroup> aircraft;
+    std::string           air_structure;        /* "airfield" | "aa" | "" */
+    int                   air_level = 0;        /* 1..3 when air_structure is set */
+    bool                  has_air_structure = false;
 
     Json extra = Json::object();    /* fields only one side has */
 };
