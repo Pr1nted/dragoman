@@ -1248,8 +1248,28 @@ bool writeGd5Map(const std::string& dir, const World& world, const Options& opt,
                                          {"days_per_turn", "Default"},
                                          {"use_scripted_events", !world.events.empty()},
                                          {"ai_disabled", false}};
-    } else if (!world.events.empty()) {
+    } else if (!world.events.empty()
+               && !meta["scenario_settings"].contains("use_scripted_events")) {
+        /* Fill the switch in when the map does not have it, and ONLY then.
+         *
+         * This used to force it on whenever the world had events, reasoning
+         * that events GD5 ignores are events wasted. But a map can hold events
+         * and have the switch deliberately off -- "shitpost 4" in GD5's own
+         * scenarios is exactly that, every event stored and
+         * use_scripted_events false -- and overwriting it both changed a
+         * setting its author chose and broke the round trip, which reported a
+         * value changed in a field nobody had touched. A map's own setting
+         * beats one derived from its contents, the same way a destination
+         * map's fortification beats the record's. */
         meta["scenario_settings"]["use_scripted_events"] = true;
+    }
+    if (!world.events.empty()
+        && meta["scenario_settings"].value("use_scripted_events", true) == false) {
+        report.warn("gd5.scripted_events_off",
+                    "this map holds " + std::to_string(world.events.size())
+                        + " event(s) and has scripted events switched off, which is how it "
+                          "arrived. They are written, and GD5 will not run them until the "
+                          "scenario's \"use scripted events\" setting is turned on.");
     }
     if (!meta.contains("default_research")) meta["default_research"] = nullptr;
 

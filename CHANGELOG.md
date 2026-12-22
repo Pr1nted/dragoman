@@ -55,6 +55,16 @@ Versioning: [semver](https://semver.org/), with a separate ABI version — see
   not move the finished archive into place". The path now carries the process
   id.
 
+- **A map's own "use scripted events" setting was overwritten.** The GD5
+  writer forced it on whenever the world had any events, reasoning that events
+  the game ignores are events wasted. A map can hold events and have the switch
+  deliberately off -- GD5's own "shitpost 4" scenario is exactly that -- and
+  overwriting it changed a setting its author chose and broke the round trip on
+  a field nobody had touched. The setting is now filled in only when the map
+  does not have one, and a map that keeps it off is reported rather than
+  silently rewritten. Pre-existing, and invisible until GD5 shipped the map
+  that has it.
+
 - **`tools/conformance.py` ran whichever build tree came first in a list,**
   which meant it ran `build/` while the work went into `cmake-build-debug/` --
   an IDE makes its own tree and never touches the other. A month-old binary

@@ -1,4 +1,7 @@
 /* Scripts: what crosses, and what is refused out loud rather than guessed at. */
+#include <filesystem>
+#include <fstream>
+
 #include "Check.h"
 #include "Fixture.h"
 
@@ -326,6 +329,64 @@ static void testGeneratedScriptsDeclareVersion2() {
     CHECK(scripts[0].text.rfind("#OD/MapEngine/1", 0) == 0);
 }
 
+/* A map's own "use scripted events" setting survives a visit.
+ *
+ * A GD5 map can hold events and have the switch deliberately off -- GD5's own
+ * "shitpost 4" scenario is exactly that -- and the writer used to force it on
+ * whenever the world had any events, reasoning that events the game ignores
+ * are events wasted. That changed a setting its author chose and broke the
+ * round trip on a field nobody had touched. The map's own setting wins; the
+ * conversion says so out loud instead. */
+static void testTheMapsOwnScriptedEventsSwitchIsNotOverwritten() {
+    Options opt;
+    Report report;
+    World w = fixture::makeWorld();
+
+    Event e;
+    e.name = "event";
+    e.owner = "GER";
+    w.events.push_back(e);
+
+    /* A carried GD5 meta that says the switch is off, as a GD5-origin map's
+     * sidecar would. */
+    Json meta = Json::object();
+    meta["scenario_settings"] = Json::object();
+    meta["scenario_settings"]["use_scripted_events"] = false;
+    w.sidecar["gd5"] = Json{{"meta", meta}};
+
+    const std::string dir = fixture::scratch("scripts-switch-gd5");
+    std::filesystem::remove_all(dir);
+    REQUIRE(writeGd5Map(dir, w, opt, report));
+
+    std::ifstream in(dir + "/meta.json");
+    REQUIRE(in.good());
+    Json written;
+    in >> written;
+    CHECK_EQ(written["scenario_settings"]["use_scripted_events"].get<bool>(), false);
+
+    /* And the player is told, rather than left with events that never fire. */
+    bool warned = false;
+    for (const auto& d : report.entries()) {
+        if (d.code == "gd5.scripted_events_off") warned = true;
+    }
+    CHECK(warned);
+
+    /* A map with no setting of its own still gets one derived from whether it
+     * has events at all -- otherwise an Open Doctrines map's scripts would
+     * cross into a scenario that ignores them. */
+    World fresh = fixture::makeWorld();
+    fresh.events.push_back(e);
+    const std::string dir2 = fixture::scratch("scripts-switch-fresh");
+    std::filesystem::remove_all(dir2);
+    Report r2;
+    REQUIRE(writeGd5Map(dir2, fresh, opt, r2));
+    std::ifstream in2(dir2 + "/meta.json");
+    REQUIRE(in2.good());
+    Json written2;
+    in2 >> written2;
+    CHECK_EQ(written2["scenario_settings"]["use_scripted_events"].get<bool>(), true);
+}
+
 int main() {
     testStagesBecomeEvents();
     testEventsBecomeGd5Json();
@@ -339,5 +400,6 @@ int main() {
     testQuotedValueCrossesWithAnOperator();
     testVersion2ConstructsAreRefusedByName();
     testGeneratedScriptsDeclareVersion2();
+    testTheMapsOwnScriptedEventsSwitchIsNotOverwritten();
     return check::finish("test_scripts");
 }
